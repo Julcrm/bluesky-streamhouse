@@ -15,16 +15,14 @@ WITH bronze AS (
       AND operation IN ('create', 'update')
 ),
 
-deduplicated AS (
-    {{ deduplicate_on_seq('bronze') }}
-),
-
+-- Typed before deduplicating: a window over the raw `record` plus its parse ran out of
+-- 1 GB on 92 MB of Bridgy posts (2026-11-24); over the typed columns it fits
 parsed AS (
     SELECT
         *,
         record::JSON                                                    AS r,
         coalesce(json_extract(record::JSON, '$.facets[*].features[*]'), []) AS features
-    FROM deduplicated
+    FROM bronze
 ),
 
 typed AS (
@@ -52,6 +50,10 @@ typed AS (
         processed_at,
         bronze_snapshot_id
     FROM parsed
+),
+
+deduplicated AS (
+    {{ deduplicate_on_seq('typed') }}
 )
 
-SELECT * FROM typed
+SELECT * FROM deduplicated
