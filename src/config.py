@@ -379,10 +379,12 @@ ALERT_NOT_STARTED_MINUTES = 15
 ALERT_NOT_CLOSED_MINUTES = 15
 ALERT_STOP_MISSED_MINUTES = 15
 
-# --- Alerts (Resend, as velib) ---
+# --- Alerts: email (Resend, as velib) and push (Pushover); each only while its keys are set ---
 RESEND_API_KEY = os.getenv("RESEND_API_KEY", "")
 ALERT_EMAIL = os.getenv("ALERT_EMAIL", "")
 ALERT_FROM = "Dagster <alerts@julien-castellano.fr>"
+PUSHOVER_TOKEN = os.getenv("PUSHOVER_TOKEN", "")
+PUSHOVER_USER = os.getenv("PUSHOVER_USER", "")
 
 # --- Spark branch: Spark Structured Streaming -> Iceberg (phase 4) ---
 # Iceberg REST catalog (Lakekeeper, Postgres-backed). Spark reads and writes S3 with its own
