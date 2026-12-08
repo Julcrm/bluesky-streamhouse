@@ -132,8 +132,10 @@ CATCHUP_MAX_PASSES = 200
 
 # --- Maintenance of the DuckDB branch (D14, D21); retention shared with the Spark branch ---
 # Retention by event day (tables are split by day: a DELETE drops whole files)
-BRONZE_RETENTION_DAYS = 7
-SILVER_RETENTION_DAYS = 7
+# 5 days, was 7 until 08/12: Bronze grew ~45 % in 10 days (~29 GB a branch), the bucket
+# reached ~144 GB
+BRONZE_RETENTION_DAYS = 5
+SILVER_RETENTION_DAYS = 5
 GOLD_RETENTION_DAYS = 30
 # Read positions in meta.silver_progress older than this are deleted (the last done
 # position of each model is always kept)
@@ -172,8 +174,9 @@ READ_POSITION_MAX_AGE_HOURS = 24
 # Alerts (D14, D21): whole bucket (orphans and pending deletions included), and the
 # Postgres database holding both catalogs. A day dropped by the retention stays two
 # nights in the bucket (expired the next night, deleted the night after), so the bucket
-# runs ~30 GB above the live data: 90 GB leaves room for Redpanda in the 100 GB budget
-BUCKET_ALERT_BYTES = 90 * 10**9
+# runs ~30 GB above the live data. 120 GB since 08/12 (was 90 GB for a 100 GB budget):
+# the traffic outgrew it; the 250 GB disk keeps ~50 GB free
+BUCKET_ALERT_BYTES = 120 * 10**9
 CATALOG_ALERT_BYTES = 2 * 10**9
 # Dagster runs of this code location only: the instance is shared with velib (D20)
 DAGSTER_RUN_RETENTION_DAYS = 30
