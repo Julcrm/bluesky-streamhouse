@@ -22,12 +22,18 @@ from dagster import (
 from src.alternation import calendar as cal
 from src.alternation import monitor
 from src.dagster.alerts import failure_alert_sensor as _failure_alert_sensor
-from src.dagster.alerts import send_email, send_failure_email
+from src.dagster.alerts import send_alert, send_email, send_failure_email
 from src.dagster.alternation import calendar_job, completeness_job, completeness_request_b
 from src.dagster.jobs import maintenance_job, nightly_checks_job, silver_gold_job
 from src.dagster.storage import bucket_usage_job, table_usage_job
 
-__all__ = ["calendar_alert_sensor", "failure_alert_sensor", "send_email", "send_failure_email"]
+__all__ = [
+    "calendar_alert_sensor",
+    "failure_alert_sensor",
+    "send_alert",
+    "send_email",
+    "send_failure_email",
+]
 
 # Every failed run of the DuckDB branch's jobs, the calendar's (a refused opening: an engine may
 # still be running) and the completeness check's
@@ -54,7 +60,7 @@ SENT_ALERTS_KEPT = 50
     default_status=DefaultSensorStatus.RUNNING,
 )
 def calendar_alert_sensor(context: SensorEvaluationContext) -> list[RunRequest] | SkipReason:
-    """Every minute: email each failure the calendar shows (once per day and kind), and
+    """Every minute: push and email each failure the calendar shows (once per day and kind), and
     request the completeness check of each finished day of the DuckDB branch (once per day)."""
     sent: list[str] = json.loads(context.cursor) if context.cursor else []
     try:
@@ -68,8 +74,8 @@ def calendar_alert_sensor(context: SensorEvaluationContext) -> list[RunRequest] 
     for alert in monitor.alerts(days, datetime.now(UTC)):
         if alert.key in sent:
             continue
-        if not send_email(alert.subject, f"<p>{html.escape(alert.body)}</p>"):
-            context.log.warning(f"RESEND_API_KEY or ALERT_EMAIL missing: {alert.subject}")
+        if not send_alert(alert.subject, alert.body, f"<p>{html.escape(alert.body)}</p>"):
+            context.log.warning(f"Neither Resend nor Pushover configured: {alert.subject}")
         sent.append(alert.key)
     context.update_cursor(json.dumps(sent[-SENT_ALERTS_KEPT:]))
     requests_ = [

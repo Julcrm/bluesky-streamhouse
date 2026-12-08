@@ -132,9 +132,11 @@ services:
       - KAFKA_BOOTSTRAP_SERVERS=redpanda:9092
       # Iceberg tables' metadata for the nightly table usage (H5), through Lakekeeper's REST
       - ICEBERG_CATALOG_URI=http://lakekeeper:8181/catalog
-      # Failure alerts by email (Resend, as velib); none are sent while unset
+      # Failure alerts by email (Resend, as velib) and push (Pushover); each off while unset
       - RESEND_API_KEY=${RESEND_API_KEY}
       - ALERT_EMAIL=${ALERT_EMAIL}
+      - PUSHOVER_TOKEN=${PUSHOVER_TOKEN}
+      - PUSHOVER_USER=${PUSHOVER_USER}
     # A run in progress is interrupted on redeploy; the next schedule tick resumes
     # from the last Bronze snapshot Silver read (incremental by snapshot, D16)
     stop_grace_period: 30s
@@ -314,6 +316,8 @@ services:
       - MALLOC_ARENA_MAX=2
       - RESEND_API_KEY=${RESEND_API_KEY}
       - ALERT_EMAIL=${ALERT_EMAIL}
+      - PUSHOVER_TOKEN=${PUSHOVER_TOKEN}
+      - PUSHOVER_USER=${PUSHOVER_USER}
     stop_grace_period: 30s
     # The gRPC port accepts connections (src/healthcheck.py): a plain socket, not
     # `dagster api grpc-health-check`, which would load Dagster every 30 s in a measured

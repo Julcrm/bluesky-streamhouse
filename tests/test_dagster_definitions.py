@@ -187,12 +187,48 @@ def test_purge_only_counts_runs_of_this_location() -> None:
 
 
 def test_failure_email_skipped_without_configuration(monkeypatch) -> None:
-    """No Resend key or recipient: nothing is sent, the sensor only logs."""
+    """No Resend key nor Pushover token: nothing is sent, the sensor only logs."""
     from src import config
     from src.dagster.sensors import send_failure_email
 
     monkeypatch.setattr(config, "RESEND_API_KEY", "")
+    monkeypatch.setattr(config, "PUSHOVER_TOKEN", "")
     assert send_failure_email("run", "job", "error") is False
+
+
+def test_failure_alert_pushes_and_emails_even_if_push_fails(monkeypatch) -> None:
+    """Push within Pushover's limits; a failing push does not stop the email."""
+    import requests
+
+    from src import config
+    from src.dagster import alerts
+
+    for name in ("RESEND_API_KEY", "ALERT_EMAIL", "PUSHOVER_TOKEN", "PUSHOVER_USER"):
+        monkeypatch.setattr(config, name, "x")
+    calls = []
+
+    def post(url, **kwargs):
+        calls.append((url, kwargs))
+        status = 500 if "pushover" in url else 200
+        return SimpleNamespace(raise_for_status=lambda: status == 500 and requests.HTTPError())
+
+    monkeypatch.setattr(alerts.requests, "post", post)
+    assert alerts.send_failure_email("run", "job", "e" * 5000) is True
+    push, email = calls
+    assert len(push[1]["data"]["message"]) == 1024
+    assert "api.resend.com" in email[0]
+
+    def failing_post(url, **kwargs):
+        calls.append(url)
+        if "pushover" in url:
+            raise requests.ConnectionError("down")
+        return SimpleNamespace(raise_for_status=lambda: None)
+
+    calls.clear()
+    monkeypatch.setattr(alerts.requests, "post", failing_post)
+    with pytest.raises(requests.ConnectionError):
+        alerts.send_failure_email("run", "job", "error")
+    assert any("api.resend.com" in url for url in calls)
 
 
 @pytest.mark.parametrize(
