@@ -204,7 +204,7 @@ def iceberg_maintenance_schedule(context: ScheduleEvaluationContext) -> RunReque
     """Every night at 02:30 (Europe/Paris), after the DuckDB branch's maintenance, only
     while the Spark branch owns the latest opened day: the Thrift server runs then, from
     the opening of a Spark day to the opening of the next DuckDB day (D6 revised). So it
-    runs the night after each Spark day; Bronze is then at most 8 days old. The run waits
+    runs the night after each Spark day; Bronze is then at most 6 days old. The run waits
     for the other runs of this location (D30)."""
     try:
         conn = cal.connect_benchmark()
@@ -241,10 +241,15 @@ def iceberg_hourly_compaction(context: AssetExecutionContext) -> MaterializeResu
     (`Deleted manifest ... could not be found in the latest snapshot`); it stays in the
     nightly maintenance, when the engine is stopped. Waits for a Silver/Gold run in
     progress (D30); its cost is a benchmark result (H6), the slowdown without it was one
-    (H8)."""
-    wait_for_runs(
-        context.instance, context.log, context.run_id, None, config.SPARK_RUN_WAIT_SECONDS
-    )
+    (H8). Behind a run longer than the wait (the morning catch-up of a Spark day, 3 h on
+    5 and 7/12), it leaves today's files to the next hour instead of failing."""
+    try:
+        wait_for_runs(
+            context.instance, context.log, context.run_id, None, config.SPARK_RUN_WAIT_SECONDS
+        )
+    except Failure as e:
+        context.log.warning(f"{e.description}: compaction left to the next hour")
+        return MaterializeResult(metadata={"skipped": e.description})
     sql = thrift.records
     before = iceberg.table_stats(sql, BRONZE)
     started = time.monotonic()

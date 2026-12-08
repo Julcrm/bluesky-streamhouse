@@ -344,6 +344,21 @@ def test_hourly_compaction_on_spark_days_only(monkeypatch, days, expected) -> No
     assert isinstance(result, expected)
 
 
+def test_hourly_compaction_skips_behind_a_long_run(monkeypatch) -> None:
+    """Behind the morning catch-up (longer than the wait), no failure: next hour compacts."""
+    from dagster import Failure, build_asset_context
+
+    from src.dagster import spark_definitions
+
+    def timeout(*args, **kwargs):
+        raise Failure("Run x (bluesky_spark_silver_gold) still in progress after 120 min")
+
+    monkeypatch.setattr(spark_definitions, "wait_for_runs", timeout)
+    with instance_for_test() as instance:
+        result = spark_definitions.iceberg_hourly_compaction(build_asset_context(instance=instance))
+    assert "still in progress" in result.metadata["skipped"]
+
+
 def test_hourly_compaction_skipped_on_its_off_days(monkeypatch) -> None:
     """A Spark day listed in ICEBERG_HOURLY_COMPACTION_OFF_DAYS runs without it (D33)."""
     from datetime import date
