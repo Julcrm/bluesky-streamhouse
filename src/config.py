@@ -39,6 +39,9 @@ KAFKA_BOOTSTRAP_SERVERS = os.getenv("KAFKA_BOOTSTRAP_SERVERS", "127.0.0.1:19092"
 KAFKA_CLIENT_CONFIG = {"broker.address.family": "v4"}
 
 PRODUCER_STATS_INTERVAL_SECONDS = 30
+# Bot filter: events of one account beyond this, in one event hour, are dropped before
+# Redpanda (both branches alike). 130 accounts made 65 % of the Bronze bytes on 08/12
+PRODUCER_MAX_EVENTS_PER_ACCOUNT_PER_HOUR = 500
 
 RAW_EVENTS_TOPIC = "raw_events"
 RAW_EVENTS_PARTITIONS = 3

@@ -35,6 +35,7 @@ class RawEvent:
     value: bytes  # raw message, unchanged (Bronze fidelity)
     seq: int  # Jetstream sequence number, used as resume cursor and dedup key
     timestamp_ms: int  # event time, used as the Kafka record timestamp
+    did: str | None = None  # author account, for the per-account cap
 
 
 def build_subscribe_url(
@@ -67,7 +68,31 @@ def parse_event(raw: str | bytes) -> RawEvent | None:
         value=value,
         seq=seq,
         timestamp_ms=int(event_time.timestamp() * 1000),
+        did=payload.get("did"),
     )
+
+
+class HourlyAccountCap:
+    """Lets at most `limit` events per account and event hour through.
+
+    Filters the bot accounts (130 accounts made 65 % of the Bronze bytes on 08/12).
+    shortcut: counts live in memory, so a producer restart lets up to `limit` more
+    events of an account through in the same hour; persist them if that ever matters.
+    """
+
+    def __init__(self, limit: int) -> None:
+        self.limit = limit
+        self.hour: int | None = None
+        self.counts: dict[str, int] = {}
+
+    def allow(self, did: str | None, timestamp_ms: int) -> bool:
+        hour = timestamp_ms // 3_600_000
+        if self.hour is None or hour > self.hour:  # a late event never resets the hour
+            self.hour, self.counts = hour, {}
+        if did is None:
+            return True
+        self.counts[did] = self.counts.get(did, 0) + 1
+        return self.counts[did] <= self.limit
 
 
 def resume_cursor(
@@ -186,6 +211,7 @@ class JetstreamIngestor:
         self.last_acked_seq: int | None = None
         self.delivery_errors = 0
         self.session_received = False
+        self.cap = HourlyAccountCap(config.PRODUCER_MAX_EVENTS_PER_ACCOUNT_PER_HOUR)
         self.stop = asyncio.Event()
         self._reset_stats()
 
@@ -193,6 +219,7 @@ class JetstreamIngestor:
         self.stats_started = time.monotonic()
         self.stats_messages = 0
         self.stats_bytes = 0
+        self.stats_capped = 0
         self.stats_lag_s = 0.0
 
     def _on_delivery(self, err: KafkaError | None, msg) -> None:
@@ -229,7 +256,8 @@ class JetstreamIngestor:
             touch(config.HEARTBEAT_FILE)
         logger.info(
             f"{rate:.0f} msg/s | {self.stats_bytes / elapsed / 1024:.0f} KiB/s | "
-            f"lag {self.stats_lag_s:.1f}s | last acked seq {self.last_acked_seq} | "
+            f"lag {self.stats_lag_s:.1f}s | capped {self.stats_capped} | "
+            f"last acked seq {self.last_acked_seq} | "
             f"delivery errors {self.delivery_errors}"
         )
         self._reset_stats()
@@ -260,9 +288,12 @@ class JetstreamIngestor:
                 if event is None:
                     continue
                 self.session_received = True
-                self._produce(event)
-                self.stats_messages += 1
-                self.stats_bytes += len(event.value)
+                if self.cap.allow(event.did, event.timestamp_ms):
+                    self._produce(event)
+                    self.stats_messages += 1
+                    self.stats_bytes += len(event.value)
+                else:
+                    self.stats_capped += 1
                 self.stats_lag_s = time.time() - event.timestamp_ms / 1000
                 self._log_stats()
                 if self.stop.is_set():
