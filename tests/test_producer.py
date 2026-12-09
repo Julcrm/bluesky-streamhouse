@@ -4,6 +4,7 @@ import json
 from urllib.parse import parse_qs, urlsplit
 
 from src.ingestion.producer import (
+    HourlyAccountCap,
     backoff_delay,
     build_subscribe_url,
     kafka_base_config,
@@ -55,6 +56,7 @@ def test_parse_event_extracts_seq_and_time() -> None:
     assert event.seq == 26281967014
     assert event.timestamp_ms == 1790264770500
     assert event.value == raw.encode()
+    assert event.did == "did:plc:hthoz"
 
 
 def test_parse_event_rejects_unusable_messages() -> None:
@@ -93,3 +95,14 @@ def test_backoff_delay_grows_and_is_capped() -> None:
 def test_kafka_base_config_forces_ipv4():
     conf = kafka_base_config("redpanda:9092")
     assert conf == {"bootstrap.servers": "redpanda:9092", "broker.address.family": "v4"}
+
+
+def test_hourly_account_cap_drops_beyond_limit_and_resets_each_hour() -> None:
+    """Each account gets `limit` events per event hour; a late event keeps the hour."""
+    cap = HourlyAccountCap(limit=2)
+    hour = 3_600_000
+    assert [cap.allow("bot", 10 * hour) for _ in range(3)] == [True, True, False]
+    assert cap.allow("human", 10 * hour)
+    assert not cap.allow("bot", 10 * hour - 1)  # late event of the previous hour
+    assert cap.allow("bot", 11 * hour)  # new hour, new budget
+    assert cap.allow(None, 11 * hour)
